@@ -14,6 +14,9 @@ const Sec = {
   chatOpen: false,
   seenMsgs: 0,
   seenUrgent: 0,
+  // 폰용 간단 화면 — 아이폰 앱(대표 앱 묶음)에 비서가 로그인하면: 일정 보기 · 새 일정 등록 · 비서톡 · 배차 알림만.
+  // 계정 관리 · 결제 · 오늘 현황 통계는 PC 비서 웹에서. 개발 PC에서는 secretary.html?phone 으로 확인
+  phone: !!(window.CEOP_CONFIG && CEOP_CONFIG.APP_BUNDLE) || /[?&]phone\b/.test(location.search),
 
   CAT_COLOR: { meeting: '#556274', external: '#2F5DA8', dinner: '#A7864B', golf: '#276A4E', trip: '#5B54B8', event: '#B4442E', personal: '#5B54B8' },
 
@@ -29,6 +32,7 @@ const Sec = {
     this.seenMsgs = Number(localStorage.getItem('CEOP_SEEN_SEC') || 0);
     this.seenUrgent = Number(localStorage.getItem('CEOP_SEEN_SEC_URGENT') || 0);
     const root = document.getElementById('root');
+    if (this.phone) { document.body.classList.add('phone'); if (!this._viewSet) { this.view = 'week'; this._viewSet = true; } }
     root.innerHTML = `
       ${Store.mode === 'demo' ? `<div class="demo-bar">데모 모드예요. 같은 브라우저에서 <a href="${U.esc(CEOP_CONFIG.APP_URL)}" target="_blank">대표 앱</a>을 열면 양쪽에 바로 반영돼요.${Store.forcedDemo ? ' · <button data-exitdemo>데모 끝내기</button>' : ''}</div>` : ''}
       <div class="shell">
@@ -38,8 +42,9 @@ const Sec = {
           <div id="planbar"></div>
           <div id="urgent"></div>
           <div id="alerts"></div>
-          <section class="panel" id="stats"></section>
+          ${this.phone ? '' : '<section class="panel" id="stats"></section>'}
           <section class="panel cal" id="cal"></section>
+          ${this.phone ? '<footer class="phone-foot" id="phonefoot"></footer>' : ''}
         </main>
       </div>
       <aside class="drawer" id="drawer" aria-hidden="true"></aside>
@@ -82,6 +87,7 @@ const Sec = {
 
   // ───────── 사이드바 ─────────
   renderSide() {
+    if (this.phone) return this.renderPhoneFoot();
     const p = Store.profile();
     const upcoming = Store.list().filter(s => !s.masked && s.status !== 'cancelled' && s.date >= U.today() && s.date <= U.addDays(U.today(), 30));
     const cats = Object.entries(Backtime.CATEGORIES).filter(([k]) => k !== 'personal');
@@ -232,12 +238,30 @@ const Sec = {
   },
 
   // ───────── 헤더 ─────────
+  /** 폰용 화면 아래쪽 — PC 비서 웹 안내 · 로그아웃 · 탈퇴 (사이드바 대신) */
+  renderPhoneFoot() {
+    const el = document.getElementById('phonefoot'); if (!el) return;
+    const p = Store.profile();
+    el.innerHTML = `
+      <p>${Icon.svg('info', 16)} <span>${U.esc(p.name || '대표')}님 담당 비서 화면이에요. 계정 관리${U.iosApp() ? '' : ' · 결제'} · 통계는 <b>PC 비서 웹</b>에서 할 수 있어요.</span></p>
+      <a class="btn" href="${U.esc(CEOP_CONFIG.SECRETARY_URL)}" target="_blank">${Icon.svg('file', 16)} PC 비서 웹 주소 열기</a>
+      <div class="pf-links">
+        ${Store.mode === 'demo' ? `<button type="button" data-exitdemo2>데모 끝내기</button>` : `<button type="button" data-logout>로그아웃</button>`}
+        <button type="button" data-withdraw>회원 탈퇴</button>
+        <a href="privacy.html">개인정보 처리방침</a>
+      </div>`;
+    el.querySelector('[data-logout]')?.addEventListener('click', () => Store.signOut());
+    el.querySelector('[data-exitdemo2]')?.addEventListener('click', () => Store.exitDemo());
+    el.querySelector('[data-withdraw]').addEventListener('click', () => U.withdraw());
+    document.querySelector('[data-exitdemo]')?.addEventListener('click', () => Store.exitDemo());
+  },
+
   renderHead() {
     const p = Store.profile();
     const n = this.newMsgs();
     const el = document.getElementById('head');
     el.innerHTML = `
-      <div><h1>대표 일정 관제</h1><p>${U.esc(p.name || '대표')}님 일정 · 담당 ${U.esc(p.secretaryName || '비서')}</p></div>
+      <div><h1>${this.phone ? '대표 일정' : '대표 일정 관제'}</h1><p>${U.esc(p.name || '대표')}님 일정 · 담당 ${U.esc(p.secretaryName || '비서')}</p></div>
       <div class="head-actions">
         <button class="btn" data-brief>${Icon.svg('file', 16)} 브리핑 보내기</button>
         <button class="btn" data-dispatch>${Icon.svg('car', 16)} 기사님께 배차 알림</button>
@@ -330,7 +354,7 @@ const Sec = {
     const stat = (label, value, sub, tone, view) => `
       <button class="stat ${tone}" ${view ? `data-goview="${view}"` : 'tabindex="-1"'}><span class="stat-label">${label}</span>
         <span class="stat-val num">${value}</span><span class="stat-sub">${sub}</span></button>`;
-    const el = document.getElementById('stats');
+    const el = document.getElementById('stats'); if (!el) return;   // 폰용 화면에는 통계 없음
     el.innerHTML = `<div class="panel-head"><h2>오늘 현황</h2><span class="muted small">${this.dateShort(U.today())} ${U.hm(now)} 기준</span></div>
       <div class="stats">
         ${stat('오늘 일정', today.length, today.length - mine.length ? `개인 일정 ${today.length - mine.length}건 포함` : '개인 일정 없음', '', 'day')}
